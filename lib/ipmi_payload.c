@@ -382,6 +382,13 @@ ipmi_handle_recv(ipmi_con_t    *ipmi,
 	return EINVAL;
     }
 
+    if ((size_t) data_len > sizeof(rspi->data)) {
+	if (DEBUG_RAWMSG || DEBUG_MSG_ERR)
+	    ipmi_log(IPMI_LOG_DEBUG, "%sGot too large a message: %d",
+		     IPMI_CONN_NAME(ipmi), data_len);
+	return E2BIG;
+    }
+
     rspi->addr_len = addr_len;
     memcpy(rspi->data, msg->data, msg->data_len);
     msg->data = rspi->data;
