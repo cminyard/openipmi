@@ -1038,15 +1038,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 		     "To many retries trying to fetch SDRs", sdrs->name);
 
 	    sdrs->fetch_err = EAGAIN;
-
-	    if (!ilist_empty(sdrs->outstanding_fetch)) {
-		DEBUG_INFO(sdrs);
-		goto out_unlock;
-	    }
-
-	    fetch_complete(sdrs, EAGAIN);
-	    DEBUG_INFO(sdrs);
-	    goto out;
+	    goto fetch_err;
 	}
 
 	/* Cancel any current or newer pending operations. */
@@ -1077,14 +1069,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 		     sdrs->name);
 
 	    sdrs->fetch_err = EAGAIN;
-
-	    if (!ilist_empty(sdrs->outstanding_fetch)) {
-		DEBUG_INFO(sdrs);
-		goto out_unlock;
-	    }
-
-	    fetch_complete(sdrs, EAGAIN);
-	    goto out;
+	    goto fetch_err;
 	} else {
 	    DEBUG_INFO(sdrs);
 	    if (sdrs->working_sdrs) {
@@ -1102,14 +1087,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 			 "Could not start SDR fetch: %x", sdrs->name, rv);
 
 		sdrs->fetch_err = rv;
-
-		if (!ilist_empty(sdrs->outstanding_fetch)) {
-		    DEBUG_INFO(sdrs);
-		    goto out_unlock;
-		}
-
-		fetch_complete(sdrs, rv);
-		goto out;
+		goto fetch_err;
 	    }
 	}
 	goto out_unlock;
@@ -1141,14 +1119,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 		     sdrs->name);
 
 	    sdrs->fetch_err = IPMI_IPMI_ERR_VAL(rsp->data[0]);
-
-	    if (!ilist_empty(sdrs->outstanding_fetch)) {
-		DEBUG_INFO(sdrs);
-		goto out_unlock;
-	    }
-
-	    fetch_complete(sdrs, IPMI_IPMI_ERR_VAL(rsp->data[0]));
-	    goto out;
+	    goto fetch_err;
 	} else {
 	    /* Cancel any current or newer pending operations. */
 	    DEBUG_INFO(sdrs);
@@ -1175,14 +1146,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 		 sdrs->name, info->sdr_rec, rsp->data[0]);
 
 	sdrs->fetch_err = IPMI_IPMI_ERR_VAL(rsp->data[0]);
-
-	if (!ilist_empty(sdrs->outstanding_fetch)) {
-	    DEBUG_INFO(sdrs);
-	    goto out_unlock;
-	}
-
-	fetch_complete(sdrs, IPMI_IPMI_ERR_VAL(rsp->data[0]));
-	goto out;
+	goto fetch_err;
     }
 
     if (rsp->data_len < info->read_len+3) {
@@ -1196,14 +1160,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 		 sdrs->name, rsp->data_len, info->read_len+3);
 
 	sdrs->fetch_err = EINVAL;
-
-	if (!ilist_empty(sdrs->outstanding_fetch)) {
-	    DEBUG_INFO(sdrs);
-	    goto out_unlock;
-	}
-
-	fetch_complete(sdrs, EINVAL);
-	goto out;
+	goto fetch_err;
     }
 
     /* We have a good response */
@@ -1218,6 +1175,14 @@ handle_sdr_data(ipmi_mc_t  *mc,
     }
 
     /* Now process it for the user. */
+    if ((size_t) (rsp->data_len - 1) > sizeof(info->data)) {
+	ipmi_log(IPMI_LOG_ERR_INFO,
+		 "%ssdr.c(handle_sdr_data): "
+		 "SDR fetch response too large: got %d, expected %d",
+		 sdrs->name, rsp->data_len, info->read_len+3);
+	sdrs->fetch_err = E2BIG;
+	goto fetch_err;
+    }
     memcpy(info->data, rsp->data+1, rsp->data_len-1);
 
     pinfo.processed = 0;
@@ -1316,12 +1281,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 			     sdrs->name);
 		
 		    sdrs->fetch_err = EINVAL;
-	    
-		    if (!ilist_empty(sdrs->outstanding_fetch))
-			goto out_unlock;
-	    
-		    fetch_complete(sdrs, EINVAL);
-		    goto out;
+		    goto fetch_err;
 		}
 	    }
 	}
@@ -1357,14 +1317,7 @@ handle_sdr_data(ipmi_mc_t  *mc,
 		     "Could not send SDR fetch: %x", sdrs->name, rv);
 	    
 	    sdrs->fetch_err = rv;
-	    
-	    if (!ilist_empty(sdrs->outstanding_fetch)) {
-		DEBUG_INFO(sdrs);
-		goto out_unlock;
-	    }
-	    
-	    fetch_complete(sdrs, rv);
-	    goto out;
+	    goto fetch_err;
 	}
     }
 
@@ -1374,6 +1327,14 @@ handle_sdr_data(ipmi_mc_t  *mc,
  out:
     DEBUG_INFO(sdrs);
     return;
+ fetch_err:
+    if (!ilist_empty(sdrs->outstanding_fetch)) {
+	DEBUG_INFO(sdrs);
+	goto out_unlock;
+    }
+	    
+    fetch_complete(sdrs, sdrs->fetch_err);
+    goto out;
 }
 
 static int
