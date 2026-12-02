@@ -1075,6 +1075,14 @@ fru_data_handler(ipmi_domain_t *domain, ipmi_msgi_t *rspi)
 	fetch_complete(domain, fru, EINVAL);
 	goto out;
     }
+    if (fru->curr_pos + count > fru->data_len) {
+	ipmi_log(IPMI_LOG_ERR_INFO,
+		 "%sfru.c(fru_data_handler): "
+		 "FRU data count overflow",
+		 FRU_DOMAIN_NAME(fru));
+	fetch_complete(domain, fru, EINVAL);
+	goto out;
+    }
 
     memcpy(fru->data+fru->curr_pos, data+2, count);
     fru->curr_pos += count;
