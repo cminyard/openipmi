@@ -12,5 +12,5 @@ currently being supported with security updates.
 
 ## Reporting a Vulnerability
 
-To report a vulnerability, email me directly at minyard@acm.org.  I will
-fix problems or accept patches to fix them if analysis proves them an issu.
+To report a vulnerability, please file an advisory on github.com
+at https://github.com/cminyard/openipmpi
