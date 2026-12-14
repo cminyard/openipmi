@@ -2758,9 +2758,6 @@ handle_rakp1_payload(lanserv_data_t *lan, msg_t *msg)
 	goto out_err;
     }
 
-    session->temp_max_priv = priv;
-    session->priv = IPMI_PRIVILEGE_USER; /* Start at user privilege. */
-
     memset(username, 0, sizeof(username));
     memcpy(username, msg->data+28, name_len);
     user = find_user(lan, username, name_only_lookup, priv);
@@ -2770,6 +2767,20 @@ handle_rakp1_payload(lanserv_data_t *lan, msg_t *msg)
 	err = IPMI_RMCPP_UNAUTHORIZED_NAME;
 	goto out_err;
     }
+    if (priv == 0xf || priv > user->privilege
+		|| priv > lan->channel.privilege_limit) {
+	lan->sys->log(lan->sys, NEW_SESSION_FAILED, msg,
+		      "RAKP msg: invalid privilege for %s: %d", username, priv);
+	err = IPMI_RMCPP_UNAUTHORIZED_ROLE_OR_PRIVILEGE;
+	goto out_err;
+    }
+    session->temp_max_priv = priv;
+    if (priv < IPMI_PRIVILEGE_USER)
+	/* Only callback privilege is available. */
+	session->priv = IPMI_PRIVILEGE_CALLBACK;
+    else
+	session->priv = IPMI_PRIVILEGE_USER; /* Start at user privilege. */
+
 
     session->userid = user->idx;
     session->auth_data.username_len = name_len;
