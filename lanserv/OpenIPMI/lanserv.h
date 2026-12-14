@@ -160,6 +160,8 @@ struct session_s
     int           handle; /* My index in the table. */
 
     uint32_t        recv_seq;
+    /* A bitmap of sequence numbers already received, to avoid replay. */
+    uint32_t	    seq_received;
     uint32_t        xmit_seq;
     uint32_t        sid;
     unsigned char   userid;
@@ -172,6 +174,8 @@ struct session_s
 
     /* RMCP+ data */
     uint32_t        unauth_recv_seq;
+    /* A bitmap of sequence numbers already received, to avoid replay. */
+    uint32_t	    unauth_seq_received;
     uint32_t        unauth_xmit_seq;
     uint32_t        rem_sid;
     unsigned int    auth;

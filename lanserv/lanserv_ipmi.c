@@ -2646,8 +2646,10 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
 	goto out_err;
     }
     session->recv_seq = 1;
+    session->seq_received = 0;
     session->xmit_seq = 1;
     session->unauth_recv_seq = 1;
+    session->unauth_seq_received = 0;
     session->unauth_xmit_seq = 1;
     session->rem_sid = rem_sid;
 
@@ -2962,7 +2964,7 @@ static void
 ipmi_handle_rmcpp_msg(lanserv_data_t *lan, msg_t *msg)
 {
     unsigned int len;
-    uint32_t     *seq;
+    uint32_t     *seq, *seq_bitmap;
     msg_t        imsg;
 
     imsg.data = msg->data-1;
@@ -3015,7 +3017,7 @@ ipmi_handle_rmcpp_msg(lanserv_data_t *lan, msg_t *msg)
     } else {
 	session_t    *session = sid_to_session(lan, msg->sid);
 	int          rv;
-	int          diff;
+	int          diff, bit;
 
 	if (session == NULL) {
 	    lan->sys->log(lan->sys, INVALID_MSG, msg,
@@ -3049,21 +3051,37 @@ ipmi_handle_rmcpp_msg(lanserv_data_t *lan, msg_t *msg)
 	/* Check that the session sequence number is valid.  We make
 	   sure it is within 8 of the last highest received sequence
 	   number, per the spec. */
-	if (msg->rmcpp.authenticated)
+	if (msg->rmcpp.authenticated) {
 	    seq = &session->recv_seq;
-	else
+	    seq_bitmap = &session->seq_received;
+	} else {
 	    seq = &session->unauth_recv_seq;
+	    seq_bitmap = &session->unauth_seq_received;
+	}
 	diff = msg->seq - *seq;
 	if ((diff < -16) || (diff > 15)) {
 	    lan->sys->log(lan->sys, INVALID_MSG, msg,
 			  "Normal session message failure: SEQ out of range");
 	    return;
 	}
+	bit = diff + 16;
+	if ((*seq_bitmap >> bit) & 1) {
+	    /*
+	     * Don't allow duplicate sequence numbers, to avoid replay attacks.
+	     */
+	    lan->sys->log(lan->sys, INVALID_MSG, msg,
+			  "Normal session message failure: duplicate SEQ");
+	    return;
+	}
 
 	/* We wait until after the message is authenticated to set the
 	   sequence number, to prevent spoofing. */
-	if (msg->seq > *seq)
+	/* Mark that we have received this sequence number. */
+	*seq_bitmap |= 1 << bit;
+	if (msg->seq > *seq) {
 	    *seq = msg->seq;
+	    *seq_bitmap >>= diff; /* Diff must be >= 0 here. */
+	}
     }
 
     if (payload_handlers[msg->rmcpp.payload]) {
