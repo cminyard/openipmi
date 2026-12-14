@@ -2517,7 +2517,7 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
     session_t     *session = NULL;
     uint32_t      rem_sid;
     unsigned char err;
-    int           i;
+    int           cipher_suite;
     int           rv;
 
     if (msg->sid != 0) {
@@ -2589,21 +2589,26 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
 	goto out_err;
     }
 
-    for (i=0; ; i++) {
-	if (valid_cipher_suites[i].auth == -1)
+    for (cipher_suite = 0; ; cipher_suite++) {
+	if (valid_cipher_suites[cipher_suite].auth == -1)
 	    break;
-	if ((valid_cipher_suites[i].auth == auth)
-	    && (valid_cipher_suites[i].integ == integ)
-	    && (valid_cipher_suites[i].conf == conf))
+	if ((valid_cipher_suites[cipher_suite].auth == auth)
+	    && (valid_cipher_suites[cipher_suite].integ == integ)
+	    && (valid_cipher_suites[cipher_suite].conf == conf))
 	    break;
     }
-    if (valid_cipher_suites[i].auth == -1) {
+    if (valid_cipher_suites[cipher_suite].auth == -1) {
 	err = IPMI_RMCPP_NO_CIPHER_SUITE_MATCHES;
 	goto out_err;
     }
 
-    max_priv = lan->lanparm.max_priv_for_cipher_suite[priv >> 1];
-    if (max_priv & 1)
+    /*
+     * max_priv_for_cipher_suite holds the values in 4-bit chunks 1st
+     * in byte 0 bits 0-3, 2nd in byte 0 bits 4-7, 3rd in byte 1 bits
+     * 0-3, etc.
+     */
+    max_priv = lan->lanparm.max_priv_for_cipher_suite[cipher_suite >> 1];
+    if (cipher_suite & 1)
 	max_priv >>= 4;
     max_priv &= 0xf;
     if (priv > max_priv) {
