@@ -2529,8 +2529,9 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
 	goto out_err;
     }
 
+    /* Privilege level 0 is unspecified, spec says to return an error. */
     priv = msg->data[1] & 0xf;
-    if (priv > 4) {
+    if (priv == 0 || priv > 4) {
 	err = IPMI_RMCPP_ILLEGAL_PARAMETER;
 	goto out_err;
     }
