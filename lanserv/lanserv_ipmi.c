@@ -3233,7 +3233,8 @@ ipmi_handle_lan_msg(lanserv_data_t *lan,
     msg.authtype = data[4];
     if (msg.authtype == IPMI_AUTHTYPE_RMCP_PLUS) {
 	ipmi_handle_rmcpp_msg(lan, &msg);
-    } else if (msg.authtype >= MAX_IPMI_AUTHS) {
+    } else if (msg.authtype >= MAX_IPMI_AUTHS ||
+	       !ipmi_auths[msg.authtype].authcode_init) {
 	lan->sys->log(lan->sys, LAN_ERR, &msg,
 		      "LAN msg failure: Invalid authtype: %d", data[4]);
 	return;
