@@ -1039,7 +1039,8 @@ handle_temp_session(lanserv_data_t *lan, msg_t *msg)
     }
 
     priv = msg->data[1] & 0xf;
-    if ((user->privilege == 0xf)
+    if ((priv == 0)
+	|| (user->privilege == 0xf)
 	|| (priv > user->privilege)
 	|| (priv > lan->channel.privilege_limit))
     {
@@ -2510,6 +2511,22 @@ struct valid_cypher_suites_s
     { -1, -1. -1 }
 };
 
+/*
+ * allowed_auths holds IPMI 1.5 authentication types, auth is an RMCP+
+ * algorithm.  Only the value for "none" (0) is the same in both, so
+ * that is the only one that can be checked here.
+ */
+static int
+rmcpp_auth_allowed(lanserv_data_t *lan, unsigned char auth, unsigned char priv)
+{
+    if (auth != 0)
+	return 1;
+    if (priv < 1 || priv > NUM_PRIV_LEVEL)
+	return 0;
+    return lan->channel.priv_info[priv - 1].allowed_auths
+	& (1 << IPMI_AUTHTYPE_NONE);
+}
+
 static void
 handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
 {
@@ -2616,12 +2633,16 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
     if (cipher_suite & 1)
 	max_priv >>= 4;
     max_priv &= 0xf;
-    if (priv > max_priv) {
+    if (max_priv == 0 || priv > max_priv) {
 	err = IPMI_RMCPP_UNAUTHORIZED_ROLE_OR_PRIVILEGE;
 	goto out_err;
     }
 
-    if (! (lan->channel.priv_info[priv - 1].allowed_auths & (1 << auth))) {
+    /*
+     * Privilege 0 asks for the highest level possible.  The level is
+     * then chosen in RAKP message 1 and checked there.
+     */
+    if (priv != 0 && !rmcpp_auth_allowed(lan, auth, priv)) {
 	/* Authentication level not permitted for this privilege */
 	lan->sys->log(lan->sys, NEW_SESSION_FAILED, msg,
 		      "Open session failed: Auth level %d invalid for"
@@ -2677,6 +2698,7 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
     session->confh = confs[conf];
 
     session->userid = 0;
+    session->temp_max_priv = max_priv; /* Limit for RAKP message 1. */
     session->time_left = lan->default_session_timeout;
 
     session->sid = ((lan->sid_seq << (SESSION_BITS_REQ+1))
@@ -2755,6 +2777,16 @@ handle_rakp1_payload(lanserv_data_t *lan, msg_t *msg)
     priv = msg->data[24] & 0xf;
     if (priv > 4) {
 	err = IPMI_RMCPP_ILLEGAL_PARAMETER;
+	goto out_err;
+    }
+
+    /* The privilege asked for here is the one the session gets. */
+    if (priv > session->temp_max_priv
+		|| !rmcpp_auth_allowed(lan, session->auth, priv)) {
+	lan->sys->log(lan->sys, NEW_SESSION_FAILED, msg,
+		      "RAKP msg: Auth level %d invalid for privilege %d",
+		      session->auth, priv);
+	err = IPMI_RMCPP_UNAUTHORIZED_ROLE_OR_PRIVILEGE;
 	goto out_err;
     }
 
