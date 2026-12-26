@@ -567,7 +567,8 @@ lan_handle_send_msg(channel_t *chan, msg_t *imsg,
     /* First byte of the message is the channel handle field. */
 
     handle = imsg->data[1];
-    if (handle > MAX_SESSIONS + 1 || !lan->sessions[handle].active) {
+    /* Array is one larger than MAX_SESSIONS. */
+    if (handle >= MAX_SESSIONS + 1 || !lan->sessions[handle].active) {
 	rdata[0] = IPMI_NOT_PRESENT_CC;
 	*rdata_len = 1;
 	return;
@@ -919,9 +920,11 @@ find_free_session(lanserv_data_t *lan)
 
     /* Find a free session.  Session 0 is invalid.  Round-robin them. */
     for (i = 0; i <= MAX_SESSIONS; i++, j++) {
+	/* Session 0 is not used. */
 	if (j == 0)
 	    continue;
-	if (j > MAX_SESSIONS + 1) {
+	/* Array is one larger than MAX_SESSIONS. */
+	if (j >= MAX_SESSIONS + 1) {
 	    j = 0;
 	    continue;
 	}
