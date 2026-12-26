@@ -2618,6 +2618,16 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
 	goto out_err;
     }
 
+    if (! (lan->channel.priv_info[priv - 1].allowed_auths & (1 << auth))) {
+	/* Authentication level not permitted for this privilege */
+	lan->sys->log(lan->sys, NEW_SESSION_FAILED, msg,
+		      "Open session failed: Auth level %d invalid for"
+		      " privilege %d",
+		      auth, priv);
+	err = IPMI_RMCPP_UNAUTHORIZED_ROLE_OR_PRIVILEGE;
+	goto out_err;
+    }
+
     session = find_free_session(lan);
     if (!session) {
 	lan->sys->log(lan->sys, NEW_SESSION_FAILED, msg,
