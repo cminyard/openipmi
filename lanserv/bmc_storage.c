@@ -1719,6 +1719,12 @@ handle_read_fru_data(lmc_data_t    *mc,
 
     size = fru->length;
 
+    if (offset >= size) {
+	rdata[0] = IPMI_PARAMETER_OUT_OF_RANGE_CC;
+	*rdata_len = 1;
+	goto out_unlock;
+    }
+
     if (!fru->fru_io_cb) {
 	data = fru->data;
 	ses = fru->sessions;
@@ -1731,12 +1737,6 @@ handle_read_fru_data(lmc_data_t    *mc,
 
 	if (!data) {
 	    rdata[0] = IPMI_INVALID_DATA_FIELD_CC;
-	    *rdata_len = 1;
-	    goto out_unlock;
-	}
-
-	if (offset >= size) {
-	    rdata[0] = IPMI_PARAMETER_OUT_OF_RANGE_CC;
 	    *rdata_len = 1;
 	    goto out_unlock;
 	}
