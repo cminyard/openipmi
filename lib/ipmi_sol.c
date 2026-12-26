@@ -979,6 +979,26 @@ ipmi_sol_get_bit_rate(ipmi_sol_conn_t *sol)
 
 static void process_pending(ipmi_sol_conn_t *sol);
 static int transmit_next_packet(ipmi_sol_conn_t *sol);
+static void ipmid_changed(ipmi_con_t   *ipmid,
+			  int          err,
+			  unsigned int port_num,
+			  int          any_port_up,
+			  void         *cb_data);
+
+/*
+ * If the SOL data has its own IPMI connection, return it and forget
+ * it.  The caller must close it.  Returns NULL if there is none.
+ */
+static ipmi_con_t *
+sol_take_ipmid(ipmi_sol_conn_t *sol)
+{
+    ipmi_con_t *ipmid = sol->ipmid;
+
+    if (!ipmid || ipmid == sol->ipmi)
+	return NULL;
+    sol->ipmid = sol->ipmi;
+    return ipmid;
+}
 
 /**
  * Changes the currently recorded "state" for the SoL connection.
@@ -999,6 +1019,21 @@ ipmi_sol_set_connection_state(ipmi_sol_conn_t *sol,
 	return;
 
     sol->state = new_state;
+
+    if (new_state == ipmi_sol_state_closed) {
+	ipmi_con_t *ipmid = sol_take_ipmid(sol);
+
+	if (ipmid) {
+	    /*
+	     * Nothing else will close this, and it must not call
+	     * ipmid_changed() after sol is freed.
+	     */
+	    ipmi_unlock(sol->lock);
+	    ipmid->remove_con_change_handler(ipmid, ipmid_changed, sol);
+	    ipmid->close_connection(ipmid);
+	    ipmi_lock(sol->lock);
+	}
+    }
 
     if (sol->in_recv) {
 	struct sol_pending *p;
@@ -2258,6 +2293,7 @@ static void
 handle_deactivate_payload_response(ipmi_sol_conn_t *sol,
 				   ipmi_msg_t *msg_in)
 {
+    ipmi_con_t *ipmid;
     int err;
 
     /*
@@ -2277,10 +2313,11 @@ handle_deactivate_payload_response(ipmi_sol_conn_t *sol,
 	    sol->close_err = IPMI_SOL_ERR_VAL(msg_in->data[0]);
     }
 
-    if (sol->ipmid != sol->ipmi) {
+    ipmid = sol_take_ipmid(sol);
+    if (ipmid) {
 	sol_get_connection(sol);
 	ipmi_unlock(sol->lock);
-	err = sol->ipmi->close_connection_done(sol->ipmid,
+	err = sol->ipmi->close_connection_done(ipmid,
 					       sol_connection_closed,
 					       sol);
 	ipmi_lock(sol->lock);
@@ -2296,6 +2333,7 @@ handle_deactivate_payload_response(ipmi_sol_conn_t *sol,
 static int
 sol_do_close(ipmi_sol_conn_t *sol, int norep)
 {
+    ipmi_con_t *ipmid;
     int err = 0;
 
     ipmi_sol_set_connection_state_norep(sol, ipmi_sol_state_closing);
@@ -2306,10 +2344,11 @@ sol_do_close(ipmi_sol_conn_t *sol, int norep)
 	    return 0;
     }
 
-    if (sol->ipmid != sol->ipmi) {
+    ipmid = sol_take_ipmid(sol);
+    if (ipmid) {
 	sol->close_err = err;
 	ipmi_unlock(sol->lock);
-	err = sol->ipmi->close_connection_done(sol->ipmid,
+	err = sol->ipmi->close_connection_done(ipmid,
 					       sol_connection_closed,
 					       sol);
 	ipmi_lock(sol->lock);
