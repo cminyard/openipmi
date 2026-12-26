@@ -1626,6 +1626,7 @@ set_lan_config_parms(channel_t *chan, msg_t *msg, unsigned char *rdata,
 	    err = IPMI_REQUEST_DATA_LENGTH_INVALID_CC;
 	else {
 	    memcpy(lan->lanparm.max_priv_for_cipher_suite, msg->data+2, 9);
+	    lan->lanparm.max_priv_for_cipher_suite[0] = 0; /* Reserved. */
 	    lan->persist_changed = 1;
 	}
 	break;
@@ -2608,7 +2609,7 @@ handle_open_session_payload(lanserv_data_t *lan, msg_t *msg)
      * in byte 0 bits 0-3, 2nd in byte 0 bits 4-7, 3rd in byte 1 bits
      * 0-3, etc.
      */
-    max_priv = lan->lanparm.max_priv_for_cipher_suite[cipher_suite >> 1];
+    max_priv = lan->lanparm.max_priv_for_cipher_suite[(cipher_suite >> 1) + 1];
     if (cipher_suite & 1)
 	max_priv >>= 4;
     max_priv &= 0xf;
@@ -3284,10 +3285,11 @@ read_lan_config(lanserv_data_t *lan)
 	memcpy(lan->lanparm.max_priv_for_cipher_suite, data, len);
 	free_persist_data(p, data);
     } else {
-	for (i = 0; i < 9; i++)
+	for (i = 1; i < 9; i++)
 	    lan->lanparm.max_priv_for_cipher_suite[i]
 		= IPMI_PRIVILEGE_ADMIN | (IPMI_PRIVILEGE_ADMIN << 4);
     }
+    lan->lanparm.max_priv_for_cipher_suite[0] = 0;
 
     if (p && !read_persist_int(p, &iv, "privilege_limit")) {
 	lan->channel.privilege_limit_nonv = iv;
